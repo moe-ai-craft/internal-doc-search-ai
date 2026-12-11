@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "ingest:md": "tsx scripts/ingest-md.ts"
+    "ingest:md": "tsx scripts/ingest-md.ts",
+    "search": "tsx scripts/search-test.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.0",
