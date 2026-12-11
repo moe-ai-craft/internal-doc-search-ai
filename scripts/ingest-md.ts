@@ -3,7 +3,8 @@
 // docs/*.md を読み込み、「## 見出し」ごとにチャンクに分けて
 // OpenAI でベクトル化し、Supabase の documents テーブルに保存するスクリプト。
 //
-// 実行方法: npm run ingest:md
+// 実行方法: npm run ingest:md -- --force
+// ※ 取り込み元は PDF（npm run ingest:pdf）に切り替えたため、--force がないと止まる。
 // 何度実行しても、同じファイルの行は入れ替わるだけで重複しない。
 // =====================================================================
 
@@ -104,6 +105,21 @@ function parseMarkdown(fileName: string, text: string): Chunk[] {
 // メイン処理
 // ---------------------------------------------------------------------
 async function main() {
+  // 取り込み元は PDF（npm run ingest:pdf）に切り替える予定。
+  // うっかり実行して Markdown と PDF が2重に入らないよう、--force がないときは止める。
+  if (!process.argv.includes("--force")) {
+    console.error(
+      [
+        "⚠ 注意: 社内文書の取り込み元は PDF（npm run ingest:pdf）です。",
+        "  これを実行すると、DB に Markdown のチャンクが入り、PDF と同じ内容が2重になります",
+        "  （回答の出典が2重に表示されます）。",
+        "  それでも Markdown を取り込む場合（PDF から戻すときなど）は、次のように実行してください:",
+        "    npm run ingest:md -- --force",
+      ].join("\n"),
+    );
+    process.exit(1);
+  }
+
   const env = loadEnv();
   const openai = new OpenAI({ apiKey: env.openaiApiKey });
   const supabase = createClient(env.supabaseUrl, env.supabaseSecretKey, {

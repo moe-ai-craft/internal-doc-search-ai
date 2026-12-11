@@ -10,6 +10,7 @@
 
 import type { ChatResponse } from "@/lib/chat-types";
 import { NOT_FOUND_MESSAGE } from "@/lib/rag-config";
+import { normalizeText } from "@/lib/text/normalize";
 import { getRagEnv } from "./env";
 import { embedQuestion } from "./embedding";
 import { searchChunks } from "./search";
@@ -23,8 +24,11 @@ const notFoundResponse = (): ChatResponse => ({
 });
 
 /** 質問に、社内文書を根拠にした回答と出典を返す */
-export async function answerQuestion(question: string): Promise<ChatResponse> {
+export async function answerQuestion(rawQuestion: string): Promise<ChatResponse> {
   const env = getRagEnv();
+
+  // 0. 文字のゆれをそろえる（取り込んだ文書と同じ変換をかけて、比べられるようにする）
+  const question = normalizeText(rawQuestion);
 
   // 1. 質問をベクトルにする
   const embedding = await embedQuestion(question, env.openaiApiKey);

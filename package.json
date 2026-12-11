@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "ingest:md": "tsx scripts/ingest-md.ts",
+    "ingest:pdf": "tsx scripts/ingest-pdf.ts",
     "search": "tsx scripts/search-test.ts",
     "eval": "tsx scripts/eval.ts"
   },
@@ -18,7 +19,8 @@
     "next": "16.5.1",
     "openai": "^7.72.0",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "unpdf": "^3.0.0"
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",
