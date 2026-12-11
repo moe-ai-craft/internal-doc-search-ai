@@ -11,6 +11,7 @@
     "search": "tsx scripts/search-test.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.20.0",
     "@supabase/supabase-js": "^2.120.0",
     "next": "16.5.1",
     "openai": "^7.72.0",
