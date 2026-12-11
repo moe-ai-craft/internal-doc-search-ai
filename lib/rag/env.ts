@@ -2,7 +2,11 @@
 // lib/rag/env.ts
 // 検索＋回答API が使う環境変数（APIキーなど）を読み込む。
 // ※ サーバー側（app/api/ の中）からだけ使うこと。画面側では読み込まない。
+//   下の import "server-only" により、画面側（"use client"）から読み込むとビルドエラーになる。
+//   スクリプト（npm run eval）は --conditions=react-server を付けて実行しているので動く。
 // =====================================================================
+
+import "server-only";
 
 const NAMES = [
   "NEXT_PUBLIC_SUPABASE_URL",

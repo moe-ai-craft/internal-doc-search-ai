@@ -1,11 +1,13 @@
 // =====================================================================
 // scripts/eval.ts
-// 12問テスト：docs/case3-test-questions.csv の質問を1問ずつ answerQuestion に渡し、
+// 12問テスト：docs/case3-test-questions.csv の質問を1問ずつ answerQuestionWithChunks に渡し、
 // 「該当なしの判定・出典・正答・応答時間」を判定して集計する。
 // 結果は eval-results/ に日時入りの Markdown で保存する。
 //
 // 実行方法: npm run eval
-// ※ HTTP やログインは通さず、answerQuestion を直接呼ぶ。
+// ※ HTTP やログインは通さず、answerQuestionWithChunks を直接呼ぶ。
+// ※ lib/rag/env.ts に import "server-only" があるため、package.json では
+//   tsx --conditions=react-server で実行している（付けないと読み込みエラーになる）。
 // ※ 実行のたびに OpenAI と Claude の API を呼ぶので、少しだけ費用がかかる。
 // =====================================================================
 
@@ -15,7 +17,8 @@ import Anthropic from "@anthropic-ai/sdk";
 import type { ChatResponse } from "@/lib/chat-types";
 import { MATCH_COUNT, SIMILARITY_THRESHOLD } from "@/lib/rag-config";
 import { CLAUDE_MODEL } from "@/lib/rag/answer";
-import { answerQuestion } from "@/lib/rag/answer-question";
+import { answerQuestionWithChunks } from "@/lib/rag/answer-question";
+import type { FoundChunk } from "@/lib/rag/search";
 
 const CSV_PATH = path.join(process.cwd(), "docs", "case3-test-questions.csv");
 const RESULTS_DIR = path.join(process.cwd(), "eval-results");
@@ -95,25 +98,30 @@ function stripExtension(fileName: string): string {
 }
 
 // ---------------------------------------------------------------------
-// 採点（Claude に「回答」と「期待される回答」を比べさせる）
+// 採点（Claude に「回答」を「期待される回答」と「AIに渡した文書」で確かめさせる）
 // ---------------------------------------------------------------------
 
 const GRADER_SYSTEM_PROMPT = `あなたは社内文書検索AIの回答を採点する、厳しい採点者です。
-「質問」に対する「AIの回答」が、「期待される回答」と内容として一致しているかを判定してください。
+<文書> は、AIが回答を作るときに渡された社内文書の抜粋です。
+<AIの回答> を、次の2つの基準だけで判定してください。
+  基準1: <期待される回答> の要素がそろっているか
+  基準2: <AIの回答> の内容が、すべて <文書> に書かれているか
 
 判定は次の3つから選びます。
-- 正解: 期待される回答の要素がすべて含まれ、数値や条件がすべて正しい。
-- 部分的に正解: 書かれている内容に誤りはないが、期待される回答の要素の一部が欠けている。
+- 正解: 期待される回答の要素がすべて含まれ、数値や条件がすべて一致し、回答の内容はすべて <文書> に書かれている。
+- 部分的に正解: 回答の内容はすべて <文書> に書かれていて誤りもないが、期待される回答の要素の一部が欠けている。
 - 不正解: 次のどれかに当てはまる。
-  - 数字・日数・時間・時刻・金額・回数・文字数・期限などが1つでも違う
-  - 期待される回答と矛盾する内容が含まれている
+  - 数字・日数・時間・時刻・金額・回数・文字数・期限などが、期待される回答や <文書> と1つでも違う
+  - 期待される回答や <文書> と矛盾する内容が含まれている
+  - <文書> に書かれていない内容を付け足している（推測・一般論・文書にない条件など）
   - 質問に答えていない、または「見つかりません」と答えている
 
 採点の注意:
-- 言い回しや語順の違い、敬語の有無は気にしない。
-- 期待される回答に含まれない補足が付いていても、それが誤りでなければ減点しない。
+- 一般常識や法律の知識で正誤を判断しない。<文書> に書かれていれば、世間一般の基準と違っていても正しいとみなす。
+- 期待される回答に含まれない補足でも、<文書> に書かれている内容なら減点しない。
+- 言い回しや語順の違い、敬語の有無、「です・ます」の違いは気にしない。
 - 甘く採点しない。迷ったら厳しい方を選ぶ。
-- 理由は日本語で、1〜2文で短く書く。何が合っていて何が違う（欠けている）かを具体的に書く。`;
+- 理由は日本語で、1〜2文で短く書く。何が合っていて何が違う（欠けている・文書にない）かを具体的に書く。`;
 
 /** 採点結果の JSON の形（構造化出力で、この形でしか返せないようにする） */
 const GRADE_SCHEMA = {
@@ -126,10 +134,22 @@ const GRADE_SCHEMA = {
   additionalProperties: false,
 };
 
+/** 回答を作るときに Claude に渡したチャンクを、採点用の <文書> にまとめる */
+function buildGraderDocuments(chunks: FoundChunk[]): string {
+  return chunks
+    .map((chunk, i) => {
+      const s = chunk.source;
+      const page = s.pageNumber !== null ? ` ${s.pageNumber}ページ` : "";
+      return `<文書 番号="${i + 1}" 出典="${s.sourceFile}${page} / ${s.section}">\n${chunk.content}\n</文書>`;
+    })
+    .join("\n\n");
+}
+
 async function gradeAnswer(
   client: Anthropic,
   test: TestCase,
   answer: string,
+  chunks: FoundChunk[],
 ): Promise<{ verdict: Verdict; reason: string }> {
   const response = await client.messages.create({
     model: GRADER_MODEL,
@@ -142,7 +162,7 @@ async function gradeAnswer(
     messages: [
       {
         role: "user",
-        content: `<質問>${test.question}</質問>\n<期待される回答>${test.expectedAnswer}</期待される回答>\n<AIの回答>${answer}</AIの回答>`,
+        content: `${buildGraderDocuments(chunks)}\n\n<質問>${test.question}</質問>\n<期待される回答>${test.expectedAnswer}</期待される回答>\n<AIの回答>${answer}</AIの回答>`,
       },
     ],
   });
@@ -163,12 +183,13 @@ async function gradeAnswer(
 // ---------------------------------------------------------------------
 
 async function runCase(client: Anthropic, test: TestCase): Promise<CaseResult> {
-  // 応答時間は answerQuestion の分だけを測る（採点の時間は含めない）
+  // 応答時間は回答を作る分だけを測る（採点の時間は含めない）
   const start = performance.now();
   let response: ChatResponse | null = null;
+  let chunks: FoundChunk[] = []; // 回答を作るときに Claude に渡したチャンク（採点に使う）
   let error: string | null = null;
   try {
-    response = await answerQuestion(test.question);
+    ({ response, chunks } = await answerQuestionWithChunks(test.question));
   } catch (err) {
     error = err instanceof Error ? err.message : String(err);
   }
@@ -209,7 +230,7 @@ async function runCase(client: Anthropic, test: TestCase): Promise<CaseResult> {
     reason = "文書に答えがあるのに「該当する情報が見つかりません」と回答した";
   } else {
     try {
-      ({ verdict, reason } = await gradeAnswer(client, test, response.answer));
+      ({ verdict, reason } = await gradeAnswer(client, test, response.answer, chunks));
     } catch (err) {
       verdict = "不正解";
       reason = `採点エラー: ${err instanceof Error ? err.message : String(err)}`;

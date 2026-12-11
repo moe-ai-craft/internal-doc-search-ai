@@ -7,7 +7,10 @@
 //   ALLOWED_EMAIL_DOMAIN は NEXT_PUBLIC_ が付いていないので、画面側では読めない。
 // ※ 登録の入口（Supabase の Before User Created フック）にも同じドメインを
 //   設定している。変えるときは両方を直すこと。
+// ※ 下の import "server-only" により、画面側（"use client"）から読み込むとビルドエラーになる。
 // =====================================================================
+
+import "server-only";
 
 /** 許可ドメインを返す。設定されていなければ null */
 export function getAllowedDomain(): string | null {

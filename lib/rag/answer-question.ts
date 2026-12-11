@@ -13,7 +13,7 @@ import { NOT_FOUND_MESSAGE } from "@/lib/rag-config";
 import { normalizeText } from "@/lib/text/normalize";
 import { getRagEnv } from "./env";
 import { embedQuestion } from "./embedding";
-import { searchChunks } from "./search";
+import { searchChunks, type FoundChunk } from "./search";
 import { generateAnswer, isNotFoundAnswer } from "./answer";
 
 /** 「見つかりません」のときの返事 */
@@ -23,8 +23,20 @@ const notFoundResponse = (): ChatResponse => ({
   sources: [],
 });
 
-/** 質問に、社内文書を根拠にした回答と出典を返す */
+/** 質問に、社内文書を根拠にした回答と出典を返す（POST /api/chat から使う） */
 export async function answerQuestion(rawQuestion: string): Promise<ChatResponse> {
+  const { response } = await answerQuestionWithChunks(rawQuestion);
+  return response;
+}
+
+/**
+ * answerQuestion と同じ処理をして、回答に加えて「Claude に渡したチャンクの本文」も返す。
+ * 12問テストの採点で「回答が文書に書かれているか」を確かめるために使う。
+ * （chunks は画面には返さない。lib/chat-types.ts の形は変えない）
+ */
+export async function answerQuestionWithChunks(
+  rawQuestion: string,
+): Promise<{ response: ChatResponse; chunks: FoundChunk[] }> {
   const env = getRagEnv();
 
   // 0. 文字のゆれをそろえる（取り込んだ文書と同じ変換をかけて、比べられるようにする）
@@ -42,7 +54,7 @@ export async function answerQuestion(rawQuestion: string): Promise<ChatResponse>
 
   // 1件も残らなければ Claude を呼ばずに「見つかりません」を返す
   if (chunks.length === 0) {
-    return notFoundResponse();
+    return { response: notFoundResponse(), chunks };
   }
 
   // 3. Claude に回答を作ってもらう
@@ -50,12 +62,15 @@ export async function answerQuestion(rawQuestion: string): Promise<ChatResponse>
 
   // 4. 「見つかりません」なら出典は空にする
   if (isNotFoundAnswer(answer)) {
-    return notFoundResponse();
+    return { response: notFoundResponse(), chunks };
   }
 
   return {
-    answer,
-    found: true,
-    sources: chunks.map((chunk) => chunk.source),
+    response: {
+      answer,
+      found: true,
+      sources: chunks.map((chunk) => chunk.source),
+    },
+    chunks,
   };
 }

@@ -179,7 +179,13 @@ export default function LoginPage() {
   );
 }
 
-/** Supabase のよくある英語エラーを日本語にする（知らないものはそのまま出す） */
+/** 知らないエラーのときに出す文 */
+const GENERIC_ERROR_MESSAGE = "エラーが発生しました。時間をおいてもう一度お試しください。";
+
+/**
+ * Supabase のよくある英語エラーを日本語にする。
+ * 知らない英語のエラーは、そのまま出さずに決まった日本語の文にする（詳細はブラウザのコンソールにだけ出す）。
+ */
 function toJapaneseMessage(message: string): string {
   if (message.includes("Invalid login credentials")) {
     return "メールアドレスまたはパスワードが正しくありません。";
@@ -196,5 +202,10 @@ function toJapaneseMessage(message: string): string {
   if (message.includes("Unable to validate email address")) {
     return "メールアドレスの形式が正しくありません。";
   }
-  return message;
+  // 登録フック（002 の SQL）が返す日本語のメッセージは、利用者向けに書いた文なのでそのまま出す
+  if (/[ぁ-んァ-ヶ一-龠]/.test(message)) {
+    return message;
+  }
+  console.error("[login] 想定していないエラー:", message);
+  return GENERIC_ERROR_MESSAGE;
 }
