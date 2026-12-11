@@ -19,12 +19,17 @@ export default function Home() {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, isSending]);
 
-  async function handleSubmit() {
-    const question = input.trim();
-    if (!question || isSending) return;
+  // 送信中かどうかを「すぐに」確かめるための目印。
+  // state（isSending）は画面の再描画まで値が変わらないので、
+  // すばやく2回押されたときに2回送信されるのを、こちらで防ぐ。
+  const sendingRef = useRef(false);
+
+  // 質問を送信して、回答を会話に追加する（入力欄からも、質問の例からも使う）
+  async function sendQuestion(question: string) {
+    if (!question || sendingRef.current) return;
+    sendingRef.current = true;
 
     setMessages((prev) => [...prev, { id: crypto.randomUUID(), role: "user", text: question }]);
-    setInput("");
     setIsSending(true);
 
     try {
@@ -43,29 +48,60 @@ export default function Home() {
       const text = err instanceof Error ? err.message : "エラーが発生しました。";
       setMessages((prev) => [...prev, { id: crypto.randomUUID(), role: "error", text }]);
     } finally {
+      sendingRef.current = false;
       setIsSending(false);
       inputRef.current?.focus();
     }
   }
 
-  function handleSelectExample(question: string) {
-    setInput(question);
+  // 入力欄から送信：入力欄を空にしてから送る
+  function handleSubmit() {
+    const question = input.trim();
+    if (!question || sendingRef.current) return;
+    setInput("");
+    void sendQuestion(question);
+  }
+
+  // 「新しい会話」：会話と入力欄を空にして、最初の画面（質問の例）に戻す
+  function handleNewChat() {
+    if (isSending) return; // 回答の作成中は何もしない（ボタンも押せない）
+    setMessages([]);
+    setInput("");
     inputRef.current?.focus();
+  }
+
+  // 質問の例を押したら、入力欄を通さずにそのまま送信する
+  function handleSelectExample(question: string) {
+    void sendQuestion(question);
   }
 
   return (
     <div className="flex h-dvh flex-col bg-slate-50">
       <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto max-w-3xl px-4 py-4">
-          <h1 className="text-lg font-semibold text-slate-800">テックブリッジ 社内規程アシスタント</h1>
-          <p className="text-xs text-slate-500">社内文書をもとに、出典付きで回答します</p>
+        <div className="mx-auto flex max-w-3xl items-center justify-between gap-4 px-4 py-4">
+          <div>
+            <h1 className="text-lg font-semibold text-slate-800">テックブリッジ 社内規程アシスタント</h1>
+            <p className="text-xs text-slate-500">社内文書をもとに、出典付きで回答します</p>
+          </div>
+          {/* 会話が1件もないときは表示しない */}
+          {messages.length > 0 && (
+            <button
+              type="button"
+              onClick={handleNewChat}
+              disabled={isSending}
+              title={isSending ? "回答の作成中は押せません" : undefined}
+              className="shrink-0 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-600 transition hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-white disabled:text-slate-300"
+            >
+              新しい会話
+            </button>
+          )}
         </div>
       </header>
 
       <main className="flex-1 overflow-y-auto">
         <div className="mx-auto flex max-w-3xl flex-col gap-4 px-4 py-6">
           {messages.length === 0 && !isSending && (
-            <ExampleQuestions onSelect={handleSelectExample} />
+            <ExampleQuestions onSelect={handleSelectExample} disabled={isSending} />
           )}
           {messages.map((m) => (
             <MessageBubble key={m.id} message={m} />
