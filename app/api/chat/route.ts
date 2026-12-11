@@ -14,6 +14,8 @@ import { getRagEnv } from "@/lib/rag/env";
 import { embedQuestion } from "@/lib/rag/embedding";
 import { searchChunks } from "@/lib/rag/search";
 import { generateAnswer, isNotFoundAnswer } from "@/lib/rag/answer";
+import { createClient } from "@/lib/supabase/server";
+import { getAllowedDomain, isAllowedEmail } from "@/lib/auth/allowed-domain";
 
 /** 質問の最大文字数 */
 const MAX_QUESTION_LENGTH = 500;
@@ -25,6 +27,37 @@ function errorResponse(message: string, status: number) {
 }
 
 export async function POST(request: Request) {
+  // ---------------------------------------------------------------
+  // 0. ログインの確認（ほかの処理より先に行う）
+  // ---------------------------------------------------------------
+  // 許可ドメインが設定されていないときは、全員を断る（安全側に倒す）
+  const allowedDomain = getAllowedDomain();
+  if (!allowedDomain) {
+    console.error("[/api/chat] ALLOWED_EMAIL_DOMAIN が設定されていません");
+    return errorResponse(
+      "サーバーの設定に問題があります。管理者に連絡してください",
+      500,
+    );
+  }
+
+  // getUser() は Supabase に問い合わせてログインを確かめる（一番確実な方法）
+  let email: string | undefined;
+  try {
+    const supabase = await createClient();
+    const { data, error } = await supabase.auth.getUser();
+    if (error || !data.user) {
+      return errorResponse("ログインしてください", 401);
+    }
+    email = data.user.email;
+  } catch (err) {
+    console.error("[/api/chat] ログインの確認に失敗:", err instanceof Error ? err.message : err);
+    return errorResponse("ログインしてください", 401);
+  }
+
+  if (!isAllowedEmail(email, allowedDomain)) {
+    return errorResponse("このメールアドレスでは利用できません", 403);
+  }
+
   // ---------------------------------------------------------------
   // 1. 質問のチェック
   // ---------------------------------------------------------------
