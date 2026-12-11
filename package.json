@@ -8,7 +8,8 @@
     "start": "next start",
     "lint": "eslint",
     "ingest:md": "tsx scripts/ingest-md.ts",
-    "search": "tsx scripts/search-test.ts"
+    "search": "tsx scripts/search-test.ts",
+    "eval": "tsx scripts/eval.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.20.0",

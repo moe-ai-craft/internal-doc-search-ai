@@ -9,11 +9,7 @@ import type {
   ChatRequest,
   ChatResponse,
 } from "@/lib/chat-types";
-import { NOT_FOUND_MESSAGE } from "@/lib/rag-config";
-import { getRagEnv } from "@/lib/rag/env";
-import { embedQuestion } from "@/lib/rag/embedding";
-import { searchChunks } from "@/lib/rag/search";
-import { generateAnswer, isNotFoundAnswer } from "@/lib/rag/answer";
+import { answerQuestion } from "@/lib/rag/answer-question";
 import { createClient } from "@/lib/supabase/server";
 import { getAllowedDomain, isAllowedEmail } from "@/lib/auth/allowed-domain";
 
@@ -84,59 +80,15 @@ export async function POST(request: Request) {
   }
 
   try {
-    const env = getRagEnv();
-
-    // -------------------------------------------------------------
-    // 2. 質問をベクトルにする
-    // -------------------------------------------------------------
-    const embedding = await embedQuestion(question, env.openaiApiKey);
-
-    // -------------------------------------------------------------
-    // 3〜4. 検索して、しきい値未満を捨てる
-    // -------------------------------------------------------------
-    const chunks = await searchChunks(
-      embedding,
-      env.supabaseUrl,
-      env.supabaseSecretKey,
-    );
-
-    // 1件も残らなければ Claude を呼ばずに「見つかりません」を返す
-    if (chunks.length === 0) {
-      const res: ChatResponse = {
-        answer: NOT_FOUND_MESSAGE,
-        found: false,
-        sources: [],
-      };
-      return Response.json(res);
-    }
-
-    // -------------------------------------------------------------
-    // 5. Claude に回答を作ってもらう
-    // -------------------------------------------------------------
-    const answer = await generateAnswer(question, chunks, env.anthropicApiKey);
-
-    // -------------------------------------------------------------
-    // 6. 「見つかりません」なら出典は空にする
-    // -------------------------------------------------------------
-    if (isNotFoundAnswer(answer)) {
-      const res: ChatResponse = {
-        answer: NOT_FOUND_MESSAGE,
-        found: false,
-        sources: [],
-      };
-      return Response.json(res);
-    }
-
-    const res: ChatResponse = {
-      answer,
-      found: true,
-      sources: chunks.map((chunk) => chunk.source),
-    };
+    // ---------------------------------------------------------------
+    // 2. 検索して Claude に回答を作ってもらう（中身は lib/rag/answer-question.ts）
+    // ---------------------------------------------------------------
+    const res: ChatResponse = await answerQuestion(question);
     return Response.json(res);
   } catch (err) {
-    // -------------------------------------------------------------
-    // 7. エラー：原因はサーバーのログにだけ出し、画面には日本語の文だけ返す
-    // -------------------------------------------------------------
+    // ---------------------------------------------------------------
+    // 3. エラー：原因はサーバーのログにだけ出し、画面には日本語の文だけ返す
+    // ---------------------------------------------------------------
     console.error("[/api/chat] エラー:", err instanceof Error ? err.message : err);
     return errorResponse(
       "回答の作成中にエラーが発生しました。時間をおいてもう一度お試しください",
